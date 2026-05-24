@@ -1,0 +1,30 @@
+{
+  "name": "mini-shai-hulud",
+  "version": "1",
+  "entries": [
+    {
+      "ecosystem": "npm",
+      "name": "lightbee-canary-package",
+      "versions": ["*"],
+      "severity": "info",
+      "source": "synthetic",
+      "note": "Test entry. Create a node_modules/lightbee-canary-package/package.json to verify the scanner emits an audit hit."
+    },
+    {
+      "ecosystem": "pip",
+      "name": "lightbee-canary-package",
+      "versions": ["*"],
+      "severity": "info",
+      "source": "synthetic",
+      "note": "Test entry. Mirror of the npm canary for the pip scanner."
+    },
+    {
+      "ecosystem": "npm",
+      "name": "left-pad",
+      "versions": ["0.0.3"],
+      "severity": "low",
+      "source": "demo",
+      "note": "Demonstrates exact-version matching. Replace with real advisories."
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+# Build output
+/lightbee
+
+# Runtime output files (semi-sensitive: reveal installed packages)
+/inventory.ndjson
+/audit.ndjson
+/state.json
+/state.json.tmp
+
+# Editor / IDE
+/.vscode
+/.idea
+/.cursor
+.DS_Store
+
+# Playwright artifacts (created during local UI testing)
+/.playwright-mcp
+/lightbee-ui.png

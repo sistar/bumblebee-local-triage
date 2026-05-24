@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>lightbee · triage</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --bg-elev: #161922;
+      --bg-elev-2: #1d2230;
+      --fg: #e6e8ee;
+      --fg-dim: #8b91a3;
+      --fg-dimmer: #5c6275;
+      --border: #262b3a;
+      --border-strong: #353c52;
+      --accent: #ffc857;
+      --accent-fg: #1a1300;
+      --crit: #ff5d68;
+      --high: #ff9248;
+      --med:  #ffc857;
+      --low:  #6ab1ff;
+      --info: #8b91a3;
+      --open: #ff9248;
+      --ack:  #4cd6a9;
+      --inv:  #6ab1ff;
+      --dis:  #5c6275;
+      --r: 6px;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f7f8fb;
+        --bg-elev: #ffffff;
+        --bg-elev-2: #eef0f5;
+        --fg: #1a1d24;
+        --fg-dim: #5c6275;
+        --fg-dimmer: #8b91a3;
+        --border: #d9dde6;
+        --border-strong: #b8bdc9;
+        --accent-fg: #1a1300;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); }
+    body {
+      font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      min-height: 100vh;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+
+    /* --- top status bar --- */
+    header {
+      display: flex; align-items: center; gap: 16px;
+      padding: 12px 20px;
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 10;
+    }
+    .logo { font-weight: 600; letter-spacing: 0.02em; }
+    .logo .dot {
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+      background: var(--accent); margin-right: 8px; vertical-align: middle;
+    }
+    .pulse { animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: 0.35 } }
+    .stat { display: flex; flex-direction: column; line-height: 1.1; }
+    .stat .label { font-size: 11px; color: var(--fg-dim); text-transform: uppercase; letter-spacing: 0.06em; }
+    .stat .val { font-size: 14px; }
+    .stat .val.big { font-size: 16px; font-weight: 600; }
+    .stat.crit .val { color: var(--crit); }
+    .spacer { flex: 1; }
+    button {
+      font: inherit; cursor: pointer;
+      background: var(--accent); color: var(--accent-fg); border: none;
+      padding: 8px 14px; border-radius: var(--r); font-weight: 600;
+    }
+    button.ghost {
+      background: transparent; color: var(--fg);
+      border: 1px solid var(--border-strong);
+    }
+    button:disabled { opacity: 0.5; cursor: progress; }
+    button:active { transform: translateY(1px); }
+
+    /* --- filter row --- */
+    .filters {
+      display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+      padding: 10px 20px; border-bottom: 1px solid var(--border);
+      background: var(--bg-elev);
+    }
+    .filters input[type="search"], .filters select {
+      font: inherit; background: var(--bg-elev-2); color: var(--fg);
+      border: 1px solid var(--border); border-radius: var(--r);
+      padding: 6px 10px;
+    }
+    .filters input[type="search"] { width: 260px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 4px 9px; border-radius: 999px; font-size: 12px;
+      background: var(--bg-elev-2); color: var(--fg-dim);
+      border: 1px solid var(--border); cursor: pointer;
+      user-select: none;
+    }
+    .chip[aria-pressed="true"] {
+      background: var(--fg); color: var(--bg); border-color: var(--fg);
+    }
+    .chip-group { display: inline-flex; gap: 4px; align-items: center; }
+    .chip-group .label { font-size: 11px; color: var(--fg-dim); text-transform: uppercase; letter-spacing: 0.06em; margin-right: 4px; }
+
+    /* --- table --- */
+    main { padding: 0 20px 80px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--fg-dim); font-weight: 500;
+      cursor: pointer; user-select: none;
+      background: var(--bg);
+      position: sticky; top: 49px;
+    }
+    th .arrow { color: var(--fg-dimmer); margin-left: 2px; font-size: 10px; }
+    th.sorted .arrow { color: var(--accent); }
+    tr.hit:hover { background: var(--bg-elev); cursor: pointer; }
+    tr.hit.absent td { opacity: 0.55; }
+
+    .sev {
+      display: inline-block; padding: 2px 8px; border-radius: 3px;
+      font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+      background: rgba(139,145,163,0.18); color: var(--info);
+    }
+    .sev.critical { background: rgba(255,93,104,0.16); color: var(--crit); }
+    .sev.high     { background: rgba(255,146,72,0.16); color: var(--high); }
+    .sev.medium   { background: rgba(255,200,87,0.16); color: var(--med); }
+    .sev.low      { background: rgba(106,177,255,0.16); color: var(--low); }
+
+    .dec {
+      display: inline-block; padding: 2px 8px; border-radius: 3px;
+      font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+      background: rgba(255,146,72,0.16); color: var(--open);
+    }
+    .dec.acknowledged  { background: rgba(76,214,169,0.16); color: var(--ack); }
+    .dec.investigating { background: rgba(106,177,255,0.16); color: var(--inv); }
+    .dec.dismissed     { background: rgba(92,98,117,0.20); color: var(--dis); }
+
+    td.name { font-weight: 500; }
+    td.eco, td.ver, td.cat { color: var(--fg-dim); font-size: 13px; }
+
+    .empty {
+      text-align: center; padding: 80px 20px; color: var(--fg-dim);
+    }
+    .empty .big { font-size: 18px; color: var(--fg); margin-bottom: 6px; }
+
+    /* --- drawer --- */
+    aside.drawer {
+      position: fixed; top: 0; right: 0; height: 100vh; width: 480px;
+      background: var(--bg-elev); border-left: 1px solid var(--border);
+      transform: translateX(100%); transition: transform 0.18s ease;
+      overflow-y: auto; padding: 20px 22px;
+      box-shadow: -8px 0 24px rgba(0,0,0,0.25);
+    }
+    aside.drawer.open { transform: translateX(0); }
+    aside .close {
+      position: absolute; top: 14px; right: 16px;
+      background: transparent; color: var(--fg-dim); border: none; font-size: 20px;
+      padding: 0; cursor: pointer;
+    }
+    aside h2 { font-size: 16px; margin: 0 0 4px; }
+    aside .sub { color: var(--fg-dim); font-size: 13px; margin-bottom: 16px; }
+    aside dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; margin: 0 0 16px; }
+    aside dt { color: var(--fg-dim); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+    aside dd { margin: 0; word-break: break-all; }
+    aside a { color: var(--low); text-decoration: none; }
+    aside a:hover { text-decoration: underline; }
+
+    .triage-section { border-top: 1px solid var(--border); padding-top: 16px; margin-top: 16px; }
+    .triage-section h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-dim); margin: 0 0 8px; font-weight: 500; }
+    .decision-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+    .decision-row button {
+      background: var(--bg-elev-2); color: var(--fg); font-weight: 500;
+      border: 1px solid var(--border); padding: 8px;
+    }
+    .decision-row button.active {
+      background: var(--fg); color: var(--bg); border-color: var(--fg);
+    }
+    aside textarea {
+      width: 100%; font: inherit; background: var(--bg-elev-2); color: var(--fg);
+      border: 1px solid var(--border); border-radius: var(--r); padding: 8px;
+      min-height: 80px; resize: vertical;
+    }
+    .save-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+    .save-row .status { color: var(--fg-dim); font-size: 12px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><span class="dot" id="run-dot"></span>lightbee</div>
+  <div class="stat"><div class="label">Catalog</div><div class="val mono" id="s-catalog">—</div></div>
+  <div class="stat"><div class="label">Last scan</div><div class="val" id="s-last">—</div></div>
+  <div class="stat"><div class="label">Next in</div><div class="val" id="s-next">—</div></div>
+  <div class="stat"><div class="label">Packages</div><div class="val big" id="s-pkgs">—</div></div>
+  <div class="stat"><div class="label">Open hits</div><div class="val big" id="s-open">—</div></div>
+  <div class="stat"><div class="label">Acked</div><div class="val" id="s-ack">—</div></div>
+  <div class="stat"><div class="label">Dismissed</div><div class="val" id="s-dis">—</div></div>
+  <div class="spacer"></div>
+  <button id="scan-btn">Scan now</button>
+</header>
+
+<div class="filters">
+  <div class="chip-group">
+    <span class="label">Severity</span>
+    <span class="chip" data-sev="critical" aria-pressed="false">critical</span>
+    <span class="chip" data-sev="high" aria-pressed="false">high</span>
+    <span class="chip" data-sev="medium" aria-pressed="false">medium</span>
+    <span class="chip" data-sev="low" aria-pressed="false">low</span>
+    <span class="chip" data-sev="info" aria-pressed="false">info</span>
+  </div>
+  <div class="chip-group">
+    <span class="label">Decision</span>
+    <span class="chip" data-dec="open" aria-pressed="true">open</span>
+    <span class="chip" data-dec="investigating" aria-pressed="false">investigating</span>
+    <span class="chip" data-dec="acknowledged" aria-pressed="false">acknowledged</span>
+    <span class="chip" data-dec="dismissed" aria-pressed="false">dismissed</span>
+  </div>
+  <select id="eco-select">
+    <option value="">All ecosystems</option>
+  </select>
+  <label class="chip" id="absent-toggle" aria-pressed="false" style="cursor: pointer;">
+    <input type="checkbox" id="absent-cb" style="margin-right: 4px;">show resolved
+  </label>
+  <input type="search" id="search" placeholder="search name, catalog, advisory…" />
+  <div style="flex:1"></div>
+  <span class="stat" style="opacity:0.7"><span class="label">Showing</span><span class="val" id="s-shown">0</span></span>
+</div>
+
+<main>
+  <table id="hits-tbl">
+    <thead>
+      <tr>
+        <th data-sort="severity" class="sorted">Severity <span class="arrow">▼</span></th>
+        <th data-sort="ecosystem">Ecosystem <span class="arrow"></span></th>
+        <th data-sort="name">Package <span class="arrow"></span></th>
+        <th data-sort="version">Version <span class="arrow"></span></th>
+        <th data-sort="catalog">Catalog <span class="arrow"></span></th>
+        <th data-sort="first_seen">First seen <span class="arrow"></span></th>
+        <th data-sort="last_seen">Last seen <span class="arrow"></span></th>
+        <th data-sort="decision">Decision <span class="arrow"></span></th>
+      </tr>
+    </thead>
+    <tbody id="hits-body"></tbody>
+  </table>
+  <div id="empty" class="empty" hidden>
+    <div class="big">No hits match the current filters.</div>
+    <div>Try widening the decision filter, toggling "show resolved", or running a fresh scan.</div>
+  </div>
+</main>
+
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <button class="close" id="drawer-close" aria-label="Close">×</button>
+  <h2 id="d-name">—</h2>
+  <div class="sub" id="d-sub">—</div>
+  <dl>
+    <dt>Path</dt><dd class="mono" id="d-path">—</dd>
+    <dt>Catalog</dt><dd id="d-cat">—</dd>
+    <dt>Advisory</dt><dd id="d-src">—</dd>
+    <dt>Entry ID</dt><dd class="mono" id="d-entry">—</dd>
+    <dt>First seen</dt><dd id="d-first">—</dd>
+    <dt>Last seen</dt><dd id="d-last">—</dd>
+    <dt>Present</dt><dd id="d-present">—</dd>
+    <dt>Catalog note</dt><dd id="d-note">—</dd>
+  </dl>
+  <div class="triage-section">
+    <h3>Triage decision</h3>
+    <div class="decision-row" id="d-decisions">
+      <button data-d="open">open</button>
+      <button data-d="investigating">investigating</button>
+      <button data-d="acknowledged">acknowledged</button>
+      <button data-d="dismissed">dismissed</button>
+    </div>
+    <textarea id="d-note-input" placeholder="Notes for posterity (visible in state.json)"></textarea>
+    <div class="save-row">
+      <button id="d-save">Save</button>
+      <span class="status" id="d-status"></span>
+    </div>
+  </div>
+</aside>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+let state = {
+  status: null,
+  hits: [],
+  filters: {
+    severity: new Set(),
+    decision: new Set(['open']),
+    ecosystem: '',
+    q: '',
+    includeAbsent: false,
+  },
+  sort: { col: 'severity', dir: 'desc' },
+  selected: null,
+  ecosystems: new Set(),
+};
+
+// --- API ---
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json();
+}
+async function fetchStatus() {
+  state.status = await api('/api/status');
+  renderStatus();
+}
+async function fetchHits() {
+  const params = new URLSearchParams();
+  if (state.filters.severity.size) params.set('severity', [...state.filters.severity].join(','));
+  if (state.filters.decision.size) params.set('decision', [...state.filters.decision].join(','));
+  if (state.filters.ecosystem) params.set('ecosystem', state.filters.ecosystem);
+  if (state.filters.q) params.set('q', state.filters.q);
+  if (state.filters.includeAbsent) params.set('include_absent', '1');
+  const data = await api('/api/hits?' + params.toString());
+  state.hits = data.hits || [];
+  updateEcosystemOptions();
+  renderHits();
+}
+async function postTriage(key, decision, note) {
+  return api('/api/triage', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, decision, note }),
+  });
+}
+async function kickScan() {
+  await fetch('/api/scan', { method: 'POST' });
+}
+
+// --- Render ---
+function relTime(iso) {
+  if (!iso || iso.startsWith('0001-')) return '—';
+  const d = new Date(iso);
+  const s = Math.floor((Date.now() - d.getTime()) / 1000);
+  if (s < 5)    return 'just now';
+  if (s < 60)   return s + 's ago';
+  if (s < 3600) return Math.floor(s / 60) + 'm ago';
+  if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+  return Math.floor(s / 86400) + 'd ago';
+}
+function relFuture(iso) {
+  if (!iso || iso.startsWith('0001-')) return '—';
+  const d = new Date(iso);
+  const s = Math.floor((d.getTime() - Date.now()) / 1000);
+  if (s <= 0)   return 'due';
+  if (s < 60)   return s + 's';
+  if (s < 3600) return Math.floor(s / 60) + 'm';
+  return Math.floor(s / 3600) + 'h';
+}
+function renderStatus() {
+  const s = state.status;
+  if (!s) return;
+  const cat = s.catalog || {};
+  const sources = (cat.sources || []).length;
+  const base = sources === 1
+    ? `${cat.sources[0].name} (${cat.entries})`
+    : `${sources} files · ${cat.entries} entries`;
+  const up = cat.updater || {};
+  let suffix = '';
+  if (up.enabled) {
+    const sha = (up.current_sha || '').slice(0, 7);
+    const when = up.last_success_at ? relTime(up.last_success_at) : 'never';
+    const status = up.last_error ? ` · ⚠ ${up.last_error.slice(0, 40)}` : '';
+    suffix = ` · @${sha} pulled ${when}${status}`;
+  } else if (up.repo_path) {
+    suffix = ` · @${(up.current_sha || '').slice(0,7)} (auto-update off)`;
+  }
+  $('s-catalog').textContent = base + suffix;
+  $('s-catalog').title = up.repo_path
+    ? `repo: ${up.repo_path}\nsha: ${up.current_sha || '—'}\nlast error: ${up.last_error || '—'}`
+    : 'catalog source: filesystem only';
+  $('s-last').textContent = relTime(s.last_scan_finished_at);
+  $('s-next').textContent = s.running ? 'running…' : relFuture(s.next_scan_at);
+  $('s-pkgs').textContent = (s.last_packages || 0).toLocaleString();
+  const d = s.hits_by_decision || {};
+  $('s-open').textContent = d.open || 0;
+  $('s-ack').textContent = d.acknowledged || 0;
+  $('s-dis').textContent = d.dismissed || 0;
+  if (s.running) {
+    $('run-dot').classList.add('pulse');
+    $('scan-btn').disabled = true; $('scan-btn').textContent = 'Scanning…';
+  } else {
+    $('run-dot').classList.remove('pulse');
+    $('scan-btn').disabled = false; $('scan-btn').textContent = 'Scan now';
+  }
+  // Keep the dropdown in sync with the server's configured scanners even
+  // when there are no hits to render (clean machine, fresh boot, etc.).
+  updateEcosystemOptions();
+}
+function updateEcosystemOptions() {
+  // Union of (configured scanners on the server) + (ecosystems we've seen
+  // in hits). The former ensures the dropdown is populated even on a clean
+  // machine; the latter is a safety net if a hit shows up for a scanner
+  // that has since been removed from the configured set.
+  const next = new Set([
+    ...((state.status && state.status.ecosystems) || []),
+    ...state.hits.map((h) => h.ecosystem),
+  ]);
+  const sorted = [...next].sort();
+  if (sorted.join(',') === [...state.ecosystems].sort().join(',')) return;
+  state.ecosystems = next;
+  const sel = $('eco-select');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">All ecosystems</option>' +
+    sorted.map((e) => `<option value="${e}">${e}</option>`).join('');
+  sel.value = cur;
+}
+function sortHits(hits) {
+  const sevRank = { critical: 5, high: 4, medium: 3, low: 2, info: 1 };
+  const col = state.sort.col, dir = state.sort.dir === 'asc' ? 1 : -1;
+  return [...hits].sort((a, b) => {
+    let va, vb;
+    if (col === 'severity') { va = sevRank[a.severity] || 0; vb = sevRank[b.severity] || 0; }
+    else { va = a[col] || ''; vb = b[col] || ''; }
+    if (va < vb) return -1 * dir;
+    if (va > vb) return  1 * dir;
+    return 0;
+  });
+}
+function renderHits() {
+  const tbody = $('hits-body');
+  tbody.innerHTML = '';
+  const sorted = sortHits(state.hits);
+  $('s-shown').textContent = sorted.length;
+  $('empty').hidden = sorted.length > 0;
+  for (const h of sorted) {
+    const tr = document.createElement('tr');
+    tr.className = 'hit' + (h.present ? '' : ' absent');
+    tr.dataset.key = h.key;
+    tr.innerHTML = `
+      <td><span class="sev ${h.severity || 'info'}">${h.severity || '—'}</span></td>
+      <td class="eco">${h.ecosystem}</td>
+      <td class="name">${escapeHtml(h.name)}</td>
+      <td class="ver mono">${escapeHtml(h.version)}</td>
+      <td class="cat">${escapeHtml(h.catalog || '')}</td>
+      <td>${relTime(h.first_seen)}</td>
+      <td>${relTime(h.last_seen)}</td>
+      <td><span class="dec ${h.decision}">${h.decision}</span></td>
+    `;
+    tr.addEventListener('click', () => openDrawer(h));
+    tbody.appendChild(tr);
+  }
+  // sort header arrows
+  document.querySelectorAll('th[data-sort]').forEach((th) => {
+    th.classList.toggle('sorted', th.dataset.sort === state.sort.col);
+    th.querySelector('.arrow').textContent =
+      th.dataset.sort === state.sort.col ? (state.sort.dir === 'asc' ? '▲' : '▼') : '';
+  });
+}
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+// --- Drawer ---
+function openDrawer(h) {
+  state.selected = h;
+  $('d-name').textContent = h.name;
+  $('d-sub').textContent = `${h.ecosystem} · ${h.version}`;
+  $('d-path').textContent = h.path || '—';
+  $('d-cat').textContent = h.catalog || '—';
+  const src = h.source || '';
+  $('d-src').innerHTML = /^https?:\/\//.test(src)
+    ? `<a href="${escapeHtml(src)}" target="_blank" rel="noopener">${escapeHtml(src)}</a>`
+    : escapeHtml(src) || '—';
+  $('d-entry').textContent = h.entry_id || '—';
+  $('d-first').textContent = h.first_seen ? fmt.format(new Date(h.first_seen)) : '—';
+  $('d-last').textContent  = h.last_seen  ? fmt.format(new Date(h.last_seen))  : '—';
+  $('d-present').textContent = h.present ? 'in latest scan' : 'not in latest scan';
+  $('d-note').textContent = h.note || '—';
+  $('d-note-input').value = h.decision_note || '';
+  document.querySelectorAll('#d-decisions button').forEach((b) =>
+    b.classList.toggle('active', b.dataset.d === h.decision)
+  );
+  $('d-status').textContent = '';
+  $('drawer').classList.add('open');
+  $('drawer').setAttribute('aria-hidden', 'false');
+}
+function closeDrawer() {
+  $('drawer').classList.remove('open');
+  $('drawer').setAttribute('aria-hidden', 'true');
+  state.selected = null;
+}
+
+// --- Wiring ---
+function init() {
+  // Chips
+  document.querySelectorAll('.chip[data-sev]').forEach((c) => {
+    c.addEventListener('click', () => {
+      const v = c.dataset.sev;
+      if (state.filters.severity.has(v)) state.filters.severity.delete(v);
+      else state.filters.severity.add(v);
+      c.setAttribute('aria-pressed', state.filters.severity.has(v));
+      fetchHits();
+    });
+  });
+  document.querySelectorAll('.chip[data-dec]').forEach((c) => {
+    c.addEventListener('click', () => {
+      const v = c.dataset.dec;
+      if (state.filters.decision.has(v)) state.filters.decision.delete(v);
+      else state.filters.decision.add(v);
+      c.setAttribute('aria-pressed', state.filters.decision.has(v));
+      fetchHits();
+    });
+  });
+  $('eco-select').addEventListener('change', (e) => {
+    state.filters.ecosystem = e.target.value;
+    fetchHits();
+  });
+  $('absent-cb').addEventListener('change', (e) => {
+    state.filters.includeAbsent = e.target.checked;
+    $('absent-toggle').setAttribute('aria-pressed', e.target.checked);
+    fetchHits();
+  });
+  let qTimer;
+  $('search').addEventListener('input', (e) => {
+    clearTimeout(qTimer);
+    qTimer = setTimeout(() => { state.filters.q = e.target.value; fetchHits(); }, 200);
+  });
+  // Sort
+  document.querySelectorAll('th[data-sort]').forEach((th) => {
+    th.addEventListener('click', () => {
+      const col = th.dataset.sort;
+      if (state.sort.col === col) state.sort.dir = state.sort.dir === 'asc' ? 'desc' : 'asc';
+      else { state.sort.col = col; state.sort.dir = (col === 'severity' ? 'desc' : 'asc'); }
+      renderHits();
+    });
+  });
+  // Scan now
+  $('scan-btn').addEventListener('click', async () => {
+    $('scan-btn').disabled = true; $('scan-btn').textContent = 'Queued…';
+    await kickScan();
+  });
+  // Drawer
+  $('drawer-close').addEventListener('click', closeDrawer);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeDrawer();
+  });
+  document.querySelectorAll('#d-decisions button').forEach((b) => {
+    b.addEventListener('click', () => {
+      document.querySelectorAll('#d-decisions button').forEach((x) =>
+        x.classList.toggle('active', x === b)
+      );
+    });
+  });
+  $('d-save').addEventListener('click', async () => {
+    if (!state.selected) return;
+    const dec = document.querySelector('#d-decisions button.active');
+    if (!dec) return;
+    $('d-status').textContent = 'Saving…';
+    try {
+      const updated = await postTriage(state.selected.key, dec.dataset.d, $('d-note-input').value);
+      $('d-status').textContent = 'Saved.';
+      // Update local cache and re-render so the table reflects immediately.
+      const idx = state.hits.findIndex((h) => h.key === updated.key);
+      if (idx >= 0) state.hits[idx] = updated;
+      state.selected = updated;
+      renderHits();
+      fetchStatus(); // refresh decision counts
+    } catch (e) {
+      $('d-status').textContent = 'Failed: ' + e.message;
+    }
+  });
+
+  // Polling: status every 3s; if generation moved, refetch hits.
+  let lastGen = -1;
+  async function tick() {
+    try {
+      await fetchStatus();
+      if (state.status && state.status.scan_generation !== lastGen) {
+        lastGen = state.status.scan_generation;
+        await fetchHits();
+      }
+    } catch (_) { /* network blip, try again */ }
+  }
+  tick();
+  setInterval(tick, 3000);
+}
+init();
+</script>
+
+</body>
+</html>
